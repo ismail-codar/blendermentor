@@ -37,6 +37,7 @@ def get_speaker_stop_icon_id():
     return 0
 
 from ..ai_client import ask_ai
+from ..preferences import provider_requires_api_key
 from ..scene_reader import (
     get_basic_context_json,
     get_scene_context,
@@ -148,6 +149,11 @@ def _format_user_friendly_error(err: Exception) -> str:
     """Format exceptions into clean, helpful, user-friendly messages."""
     err_str = str(err)
     err_lower = err_str.lower()
+
+    # Local proxy errors already name the host and the fix (`ocx start`);
+    # the generic offline message below would hide that.
+    if "ocx start" in err_lower:
+        return f"⚠️ {err_str}"
 
     # Network / DNS / WiFi offline errors
     if any(k in err_lower for k in [
@@ -566,7 +572,7 @@ class BLENDERMENTOR_OT_send_message(bpy.types.Operator):
             return {'FINISHED'}
 
         prefs = addon_prefs.preferences
-        if prefs.provider != 'OLLAMA' and not prefs.api_key:
+        if provider_requires_api_key(prefs.provider) and not prefs.api_key:
             reply = scene.bm_chat_history.add()
             reply.text = "⚠ No API key set. Go to Edit → Preferences → Add-ons → BlenderMentor."
             reply.is_user = False
@@ -606,6 +612,8 @@ class BLENDERMENTOR_OT_send_message(bpy.types.Operator):
             "api_key": prefs.api_key,
             "model_id": prefs.get_selected_model_id(),
             "ollama_host": getattr(prefs, 'ollama_host', 'http://localhost:11434'),
+            "opencodex_host": getattr(prefs, 'opencodex_host', ''),
+            "opencodex_api_key": getattr(prefs, 'opencodex_api_key', ''),
             "enable_web_search": getattr(prefs, 'enable_web_search', True),
             "developer_mode": getattr(prefs, 'developer_mode', False),
         }

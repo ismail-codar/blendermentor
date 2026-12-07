@@ -7,6 +7,41 @@ import urllib.error
 import json
 import ssl
 
+from .ai_client import (
+    OPENCODEX_DEFAULT_HOST,
+    OPENCODEX_NO_MODEL_MSG,
+    normalize_opencodex_host,
+    opencodex_headers,
+    opencodex_model_is_selected,
+    opencodex_unreachable_msg,
+)
+
+
+# Providers that run locally and work without an API key.
+_KEYLESS_PROVIDERS = {'OLLAMA', 'OPENCODEX'}
+
+
+def provider_requires_api_key(provider: str) -> bool:
+    return provider not in _KEYLESS_PROVIDERS
+
+
+def _provider_key(prefs) -> str:
+    """The key a provider should send: OpenCodex has its own field so a
+    leftover key for another provider never reaches the proxy host."""
+    if prefs.provider == 'OPENCODEX':
+        return getattr(prefs, "opencodex_api_key", "")
+    return prefs.api_key
+
+
+def _http_error_message(e) -> str:
+    """Prefer the server's JSON error.message over the bare HTTP reason."""
+    try:
+        body = e.read().decode("utf-8")
+        msg = json.loads(body).get("error", {}).get("message") or body
+    except Exception:
+        msg = e.reason
+    return f"HTTP {e.code}: {msg}"
+
 
 # ---------------------------------------------------------------------------
 # Dynamic model list stored per-session (not saved to .blend)
@@ -34,17 +69,23 @@ class BLENDERMENTOR_OT_fetch_models(bpy.types.Operator):
             return {'CANCELLED'}
 
         prefs = context.preferences.addons[__package__].preferences
-        api_key = prefs.api_key
+        api_key = _provider_key(prefs)
 
-        # Ollama doesn't need an API key
-        if prefs.provider != 'OLLAMA' and not api_key:
+        if provider_requires_api_key(prefs.provider) and not api_key:
             self.report({'ERROR'}, "Please enter an API key first.")
             return {'CANCELLED'}
 
         try:
-            models = self._fetch(prefs.provider, api_key, prefs.ollama_host)
+            models = self._fetch(prefs.provider, api_key, prefs.ollama_host,
+                                 opencodex_host=getattr(prefs, "opencodex_host", ""))
+        except urllib.error.HTTPError as e:
+            self.report({'ERROR'}, f"Failed to fetch models: {_http_error_message(e)}")
+            return {'CANCELLED'}
         except urllib.error.URLError as e:
-            if prefs.provider == 'OLLAMA':
+            if prefs.provider == 'OPENCODEX':
+                self.report({'ERROR'}, opencodex_unreachable_msg(
+                    normalize_opencodex_host(prefs.opencodex_host), e.reason))
+            elif prefs.provider == 'OLLAMA':
                 self.report({'ERROR'},
                             f"Cannot reach Ollama at {prefs.ollama_host}. "
                             f"Is Ollama running? ({e.reason})")
@@ -71,9 +112,18 @@ class BLENDERMENTOR_OT_fetch_models(bpy.types.Operator):
 
     # -- provider-specific fetch logic --
     @staticmethod
-    def _fetch(provider, api_key, ollama_host=""):
+    def _fetch(provider, api_key, ollama_host="", opencodex_host=""):
         """Return list of (model_id, display_name) tuples."""
         ctx = ssl.create_default_context()
+
+        if provider == 'OPENCODEX':
+            host = normalize_opencodex_host(opencodex_host)
+            headers = {"Accept": "application/json"}
+            headers.update(opencodex_headers(api_key))
+            req = urllib.request.Request(f"{host}/v1/models", headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode())
+            return [(m["id"], m["id"]) for m in data.get("data", []) if m.get("id")]
 
         if provider == 'GEMINI':
             url = (
@@ -150,14 +200,16 @@ class BLENDERMENTOR_OT_test_connection(bpy.types.Operator):
             return {'CANCELLED'}
 
         prefs = context.preferences.addons[__package__].preferences
-        api_key = prefs.api_key
+        api_key = _provider_key(prefs)
 
-        # Ollama doesn't need an API key
-        if prefs.provider != 'OLLAMA' and not api_key:
+        if provider_requires_api_key(prefs.provider) and not api_key:
             self.report({'ERROR'}, "Please enter an API key first.")
             return {'CANCELLED'}
 
         model_id = prefs.get_selected_model_id()
+
+        if prefs.provider == 'OPENCODEX':
+            return self._test_opencodex(prefs, api_key, model_id)
 
         try:
             ctx = ssl.create_default_context()
@@ -248,6 +300,39 @@ class BLENDERMENTOR_OT_test_connection(bpy.types.Operator):
 
         return {'FINISHED'}
 
+    def _test_opencodex(self, prefs, api_key, model_id):
+        if not opencodex_model_is_selected(model_id):
+            self.report({'ERROR'}, OPENCODEX_NO_MODEL_MSG)
+            return {'CANCELLED'}
+
+        host = normalize_opencodex_host(prefs.opencodex_host)
+        headers = {"Content-Type": "application/json"}
+        headers.update(opencodex_headers(api_key))
+        body = json.dumps({
+            "model": model_id,
+            "max_tokens": 10,
+            "messages": [{"role": "user", "content": "Say OK"}],
+        }).encode()
+        req = urllib.request.Request(f"{host}/v1/chat/completions", data=body,
+                                     headers=headers, method="POST")
+        try:
+            # Subscription-routed models can be slow to answer the first request.
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                resp.read()
+        # HTTPError subclasses URLError, so it must be caught first.
+        except urllib.error.HTTPError as e:
+            self.report({'ERROR'}, _http_error_message(e))
+            return {'CANCELLED'}
+        except urllib.error.URLError as e:
+            self.report({'ERROR'}, opencodex_unreachable_msg(host, e.reason))
+            return {'CANCELLED'}
+        except Exception as e:
+            self.report({'ERROR'}, str(e))
+            return {'CANCELLED'}
+
+        self.report({'INFO'}, f"✓ OpenCodex connection successful ({model_id})!")
+        return {'FINISHED'}
+
 
 class BLENDERMENTOR_OT_open_api_link(bpy.types.Operator):
     bl_idname = "blendermentor.open_api_link"
@@ -263,6 +348,8 @@ class BLENDERMENTOR_OT_open_api_link(bpy.types.Operator):
             webbrowser.open("https://console.anthropic.com")
         elif prefs.provider == 'DEEPSEEK':
             webbrowser.open("https://platform.deepseek.com/api_keys")
+        elif prefs.provider == 'OPENCODEX':
+            webbrowser.open("https://opencodex.me/")
         else:  # OLLAMA
             webbrowser.open("https://ollama.com")
         return {'FINISHED'}
@@ -296,6 +383,8 @@ class BlenderMentorPreferences(bpy.types.AddonPreferences):
             ('CLAUDE', "Claude", "Anthropic Claude API"),
             ('DEEPSEEK', "DeepSeek", "DeepSeek API (V3 / R1)"),
             ('OLLAMA', "Ollama (Local)", "Local AI via Ollama — no API key needed"),
+            ('OPENCODEX', "OpenCodex (Local Proxy)",
+             "Use a Claude or ChatGPT/Codex subscription through a local opencodex proxy"),
         ],
         default='GEMINI',
     )
@@ -311,6 +400,20 @@ class BlenderMentorPreferences(bpy.types.AddonPreferences):
         name="Ollama Host",
         description="URL of your local Ollama server",
         default="http://localhost:11434",
+    )
+
+    opencodex_host: bpy.props.StringProperty(
+        name="OpenCodex Host",
+        description="URL of your opencodex proxy (start it with `ocx start`). "
+                    "Use https if it runs on another machine",
+        default=OPENCODEX_DEFAULT_HOST,
+    )
+
+    opencodex_api_key: bpy.props.StringProperty(
+        name="OpenCodex Key",
+        description="Optional. Only needed when opencodex is not on localhost",
+        subtype='PASSWORD',
+        default="",
     )
 
     fetched_models: bpy.props.CollectionProperty(type=ModelItem)
@@ -371,6 +474,12 @@ class BlenderMentorPreferences(bpy.types.AddonPreferences):
             row = layout.row(align=True)
             row.operator("blendermentor.open_api_link",
                          text="Ollama Website", icon='URL')
+        elif self.provider == 'OPENCODEX':
+            # OpenCodex: local proxy host plus its own optional key
+            layout.prop(self, "opencodex_host")
+            row = layout.row(align=True)
+            row.prop(self, "opencodex_api_key", text="Key (optional)")
+            row.operator("blendermentor.open_api_link", text="", icon='URL')
         else:
             # Cloud providers: show API key
             row = layout.row(align=True)
