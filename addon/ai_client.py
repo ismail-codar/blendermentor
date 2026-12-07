@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# BlenderMentor — AI client (Gemini / Claude / Ollama) with tool-calling loop
+# BlenderMentor — AI client (Gemini / Claude / DeepSeek / Ollama / OpenCodex) with tool-calling loop
 #
 # Instead of dumping all scene context upfront, this module sends a minimal
 # base context and declares "tools" that the AI can call on-demand to fetch
@@ -368,8 +368,8 @@ def _build_ollama_tools(allow_python_eval: bool, enable_web_search: bool) -> lis
     return tools
 
 
-def _build_deepseek_tools(allow_python_eval: bool, enable_web_search: bool) -> list:
-    """Build the DeepSeek OpenAI-compatible tool declarations from TOOL_REGISTRY."""
+def _build_openai_tools(allow_python_eval: bool, enable_web_search: bool) -> list:
+    """Build OpenAI Chat Completions tool declarations (DeepSeek, OpenCodex) from TOOL_REGISTRY."""
     _WEB_TOOLS = {"search_blender_community", "fetch_blender_docs"}
 
     tools = []
@@ -457,6 +457,8 @@ def ask_ai(prefs, basic_context_json: str, user_message: str,
             raw = _deepseek_tool_loop(prefs, basic_context_json, user_message, _status, session=session, snapshot=snapshot, cancel_event=cancel_event)
         elif provider == 'OLLAMA':
             raw = _ollama_tool_loop(prefs, basic_context_json, user_message, _status, session=session, snapshot=snapshot, cancel_event=cancel_event)
+        elif provider == 'OPENCODEX':
+            raw = _opencodex_tool_loop(prefs, basic_context_json, user_message, _status, session=session, snapshot=snapshot, cancel_event=cancel_event)
         else:
             raise ValueError(f"Unknown provider: {provider}")
 
@@ -1021,22 +1023,105 @@ def _ollama_tool_loop(prefs, base_ctx: str, prompt: str,
 
 
 # ---------------------------------------------------------------------------
-# DeepSeek — tool-calling loop (OpenAI-compatible)
+# OpenAI-compatible Chat Completions — shared tool-calling loop
+# (used by DeepSeek and OpenCodex)
 # ---------------------------------------------------------------------------
 
 def _deepseek_tool_loop(prefs, base_ctx: str, prompt: str,
                         status_cb, session: dict = None, snapshot: dict = None,
                         cancel_event=None) -> str:
     """Run the DeepSeek chat loop with OpenAI-compatible tool calling."""
-    ctx = ssl.create_default_context()
-    url = "https://api.deepseek.com/chat/completions"
     model_id = prefs.get_selected_model_id() or "deepseek-chat"
+    # Reasoner models (R1) on DeepSeek API do not support function calling; only chat models (V3) do
+    return _openai_compat_tool_loop(
+        prefs, base_ctx, prompt, status_cb,
+        url="https://api.deepseek.com/chat/completions",
+        headers={"Authorization": f"Bearer {prefs.api_key}"},
+        model_id=model_id,
+        timeout=60,
+        provider_label="DeepSeek",
+        send_tools=not model_id.endswith("reasoner"),
+        session=session, snapshot=snapshot, cancel_event=cancel_event,
+    )
+
+
+OPENCODEX_DEFAULT_HOST = "http://localhost:10100"
+
+
+def normalize_opencodex_host(host: str) -> str:
+    """Return the opencodex base URL without trailing slashes or a /v1 suffix."""
+    host = (host or "").strip().rstrip("/")
+    if host.endswith("/v1"):
+        host = host[:-3].rstrip("/")
+    return host or OPENCODEX_DEFAULT_HOST
+
+
+def opencodex_model_is_selected(model_id: str) -> bool:
+    """opencodex model ids look like "provider/model". Anything else is either
+    the "(click Fetch Models)" placeholder or a stale id from another provider."""
+    return bool(model_id) and model_id != "NONE" and "/" in model_id
+
+
+OPENCODEX_NO_MODEL_MSG = (
+    "No OpenCodex model selected. Open Preferences and click Fetch Models, "
+    "then pick a model."
+)
+
+
+def opencodex_headers(api_key: str) -> dict:
+    """Bearer auth only when the user entered an OpenCodex key."""
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+def opencodex_unreachable_msg(host: str, reason) -> str:
+    return (
+        f"Cannot reach OpenCodex at {host}. Is it running? "
+        f"Start it with `ocx start`. ({reason})"
+    )
+
+
+def _opencodex_tool_loop(prefs, base_ctx: str, prompt: str,
+                         status_cb, session: dict = None, snapshot: dict = None,
+                         cancel_event=None) -> str:
+    """Run the chat loop through a local opencodex proxy (Claude / ChatGPT subscriptions)."""
+    model_id = prefs.get_selected_model_id()
+    if not opencodex_model_is_selected(model_id):
+        raise RuntimeError(OPENCODEX_NO_MODEL_MSG)
+
+    host = normalize_opencodex_host(getattr(prefs, "opencodex_host", ""))
+    try:
+        return _openai_compat_tool_loop(
+            prefs, base_ctx, prompt, status_cb,
+            url=f"{host}/v1/chat/completions",
+            # Only the dedicated OpenCodex key: the shared api_key belongs to other providers.
+            headers=opencodex_headers(getattr(prefs, "opencodex_api_key", "")),
+            model_id=model_id,
+            # Subscription-routed reasoning models are slower than direct API calls.
+            timeout=120,
+            provider_label="OpenCodex",
+            send_tools=True,
+            session=session, snapshot=snapshot, cancel_event=cancel_event,
+        )
+    except urllib.error.HTTPError:
+        raise
+    except urllib.error.URLError as e:
+        raise RuntimeError(opencodex_unreachable_msg(host, e.reason))
+
+
+def _openai_compat_tool_loop(prefs, base_ctx: str, prompt: str, status_cb, *,
+                             url: str, headers: dict, model_id: str, timeout: int,
+                             provider_label: str, send_tools: bool,
+                             session: dict = None, snapshot: dict = None,
+                             cancel_event=None) -> str:
+    """Chat Completions loop with OpenAI-format tool calling."""
+    ctx = ssl.create_default_context()
+    req_headers = dict(headers)
+    req_headers["Content-Type"] = "application/json"
 
     allow_python_eval = getattr(prefs, 'allow_python_eval', False)
     enable_web_search = getattr(prefs, 'enable_web_search', True)
 
-    # Reasoner models (R1) on DeepSeek API do not support function calling; only chat models (V3) do
-    tools = _build_deepseek_tools(allow_python_eval, enable_web_search) if not model_id.endswith("reasoner") else None
+    tools = _build_openai_tools(allow_python_eval, enable_web_search) if send_tools else None
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -1060,32 +1145,29 @@ def _deepseek_tool_loop(prefs, base_ctx: str, prompt: str,
         body = json.dumps(req_body).encode("utf-8")
         req = urllib.request.Request(
             url, data=body,
-            headers={
-                "Authorization": f"Bearer {prefs.api_key}",
-                "Content-Type": "application/json",
-            },
+            headers=req_headers,
             method="POST",
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8")
-            print(f"[BlenderMentor] DeepSeek API HTTP {e.code} error: {err_body}")
+            print(f"[BlenderMentor] {provider_label} API HTTP {e.code} error: {err_body}")
             try:
                 err_json = json.loads(err_body)
                 msg = err_json.get("error", {}).get("message", err_body)
-                raise RuntimeError(f"DeepSeek API Error ({e.code}): {msg}")
+                raise RuntimeError(f"{provider_label} API Error ({e.code}): {msg}")
             except Exception:
-                raise RuntimeError(f"DeepSeek API Error ({e.code}): {err_body}")
+                raise RuntimeError(f"{provider_label} API Error ({e.code}): {err_body}")
 
         if cancel_event is not None and cancel_event.is_set():
             raise InterruptedError("AI processing stopped by user.")
 
         choices = data.get("choices", [])
         if not choices:
-            raise RuntimeError("DeepSeek returned empty choices.")
+            raise RuntimeError(f"{provider_label} returned empty choices.")
 
         msg = choices[0].get("message", {})
         tool_calls = msg.get("tool_calls", [])
@@ -1095,7 +1177,7 @@ def _deepseek_tool_loop(prefs, base_ctx: str, prompt: str,
             content = msg.get("content", "")
             if content:
                 return content
-            raise RuntimeError("DeepSeek returned empty response with no tool calls.")
+            raise RuntimeError(f"{provider_label} returned empty response with no tool calls.")
 
         # Append assistant message to conversation
         messages.append(msg)
@@ -1189,13 +1271,10 @@ def _deepseek_tool_loop(prefs, base_ctx: str, prompt: str,
 
         req = urllib.request.Request(
             url, data=body,
-            headers={
-                "Authorization": f"Bearer {prefs.api_key}",
-                "Content-Type": "application/json",
-            },
+            headers=req_headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
         choices = data.get("choices", [])
@@ -1207,9 +1286,9 @@ def _deepseek_tool_loop(prefs, base_ctx: str, prompt: str,
         if isinstance(e, InterruptedError):
             raise
         fallback_err = e
-        print(f"[BlenderMentor] DeepSeek fallback synthesis error: {e}")
+        print(f"[BlenderMentor] {provider_label} fallback synthesis error: {e}")
 
-    err_msg = f"DeepSeek tool loop exceeded {MAX_TOOL_ROUNDS} rounds without final JSON answer."
+    err_msg = f"{provider_label} tool loop exceeded {MAX_TOOL_ROUNDS} rounds without final JSON answer."
     if fallback_err:
         err_msg += f" Fallback synthesis also failed: {fallback_err}"
     raise RuntimeError(err_msg)

@@ -550,7 +550,7 @@ class TestThreadSafetyBoundaries(unittest.TestCase):
         self.assertEqual(ai_client.MAX_TOOL_RETRIES, 2)
 
         import inspect
-        for fn_name in ["_gemini_tool_loop", "_claude_tool_loop", "_ollama_tool_loop", "_deepseek_tool_loop"]:
+        for fn_name in ["_gemini_tool_loop", "_claude_tool_loop", "_ollama_tool_loop", "_openai_compat_tool_loop"]:
             fn = getattr(ai_client, fn_name)
             src = inspect.getsource(fn)
             self.assertIn("tracker = _ToolTracker()", src, f"{fn_name} must instantiate _ToolTracker")
@@ -621,7 +621,7 @@ class TestThreadSafetyBoundaries(unittest.TestCase):
         self.assertIn("DEEPSEEK", provider_items)
 
         # 2. DeepSeek tool declaration structure
-        deepseek_tools = ai_client._build_deepseek_tools(allow_python_eval=True, enable_web_search=True)
+        deepseek_tools = ai_client._build_openai_tools(allow_python_eval=True, enable_web_search=True)
         self.assertIsInstance(deepseek_tools, list)
         self.assertTrue(len(deepseek_tools) > 0)
         first_tool = deepseek_tools[0]
@@ -631,7 +631,8 @@ class TestThreadSafetyBoundaries(unittest.TestCase):
 
         # 3. Verify cancel_event parameter exists on all tool loops
         import inspect
-        for fn_name in ["_gemini_tool_loop", "_claude_tool_loop", "_ollama_tool_loop", "_deepseek_tool_loop"]:
+        for fn_name in ["_gemini_tool_loop", "_claude_tool_loop", "_ollama_tool_loop",
+                        "_deepseek_tool_loop", "_opencodex_tool_loop"]:
             sig = inspect.signature(getattr(ai_client, fn_name))
             self.assertIn("cancel_event", sig.parameters)
 
