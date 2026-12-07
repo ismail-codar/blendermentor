@@ -31,5 +31,5 @@ blender_version_min = "4.2.0"
 
 # Declaring required system permissions as per Blender guidelines
 [permissions]
-network = "Required to connect to AI provider APIs (Gemini, Claude, DeepSeek, Ollama) and fetch Blender documentation"
+network = "Required to connect to AI provider APIs (Gemini, Claude, DeepSeek, Ollama, OpenCodex local proxy) and fetch Blender documentation"
 

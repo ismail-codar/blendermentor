@@ -34,6 +34,7 @@ BlenderMentor **does not** operate any intermediate or proxy servers. All commun
 - **Anthropic Claude API**: Data is sent directly to Anthropic.
 - **DeepSeek API**: Data is sent directly to DeepSeek.
 - **Ollama (Local)**: Data is sent to your **locally running Ollama server**. In this mode, no data leaves your local machine or network unless your Ollama instance is configured to do so. This is the most private way to use BlenderMentor.
+- **OpenCodex (Local Proxy)**: Data is sent to your **locally running [opencodex](https://opencodex.me/) proxy**, which forwards it to whichever upstream provider you configured in opencodex (for example, your Claude or ChatGPT subscription). That provider's terms and privacy policy then apply. Plain `http` is only safe for `localhost`; if opencodex runs on another machine, use an `https` host, because the optional OpenCodex key and your scene data are sent to the host exactly as you typed it.
 
 The information sent includes your **Scene Context** and your **User Query**. This is necessary for the AI to understand your current situation and provide accurate steps.
 
@@ -60,6 +61,7 @@ We encourage you to review the privacy policy and data retention practices of yo
 - [Anthropic Privacy Policy](https://www.anthropic.com/privacy)
 - [DeepSeek Privacy Policy](https://www.deepseek.com/privacy)
 - If using local Ollama models, your data remains entirely within your local environment.
+- If using OpenCodex, review [opencodex](https://opencodex.me/) and the policy of the upstream provider it routes to. Some providers may restrict accounts that route subscription traffic through third-party proxies.
 
 ---
 

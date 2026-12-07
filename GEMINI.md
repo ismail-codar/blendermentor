@@ -286,6 +286,7 @@ The AI is given tool declarations and can call any of these during the conversat
 | **Gemini** | `google_search` | Added to `tools` array; Gemini searches Google server-side when needed |
 | **Claude** | `web_search` | Added to `tools` array; Claude searches the web server-side with citations |
 | **Ollama** | _(none)_ | No native search; uses `search_blender_community` and `fetch_blender_docs` only |
+| **DeepSeek / OpenCodex** | _(none)_ | OpenAI Chat Completions loop; uses `search_blender_community` and `fetch_blender_docs` only |
 
 All web/search tools are gated by the **"Enable Web Search"** toggle in addon preferences (default: ON).
 
@@ -301,7 +302,7 @@ blendermentor/
 └── addon/
     ├── __init__.py                  # bl_info, register(), unregister()
     ├── preferences.py               # AddonPreferences: provider, API key, fetched models, developer mode, web search toggle
-    ├── ai_client.py                 # Agentic tool-calling loop for Gemini / Claude / Ollama + native search tools + JSON parsing
+    ├── ai_client.py                 # Agentic tool-calling loop for Gemini / Claude / DeepSeek / Ollama / OpenCodex + native search tools + JSON parsing
     ├── scene_reader.py              # Modular: base context + on-demand tool functions + web tools (Stack Exchange, docs fetch) + tool registry
     ├── server.py                    # Lightweight HTTP/WebSocket server for browser companion & voice dictation
     ├── icons/                       # Custom plugin logo and icons

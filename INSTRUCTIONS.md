@@ -34,15 +34,19 @@ BlenderMentor runs locally and requires no registration or subscription on our e
 *   **Anthropic Claude**: Obtain a key from the [Anthropic Console](https://console.anthropic.com).
 *   **DeepSeek**: Create an API key at the [DeepSeek Platform](https://platform.deepseek.com).
 *   **Ollama (Local)**: Run private offline models locally via [Ollama](https://ollama.com) (no key required).
+*   **OpenCodex (Claude or ChatGPT/Codex subscription)**: Install the [opencodex](https://opencodex.me/) proxy, run `ocx init` and sign in to your subscription, then run `ocx start`. No API key is needed on localhost.
+
+> ⚠️ **OpenCodex and your provider's terms**: Some providers may restrict accounts that route subscription traffic through third-party proxies. Review your provider's Terms of Service before connecting. Plain `http` is only safe for `localhost`; if opencodex runs on another machine, use an `https` address.
 
 ### Step 5: Configure the Add-on Preferences
 ![Plugin Setup](images/setup.png)
 *   Back in Blender Preferences, select the **Get Extensions** tab (or **Add-ons** tab).
 *   Locate **BlenderMentor** and click the small arrow next to its name to expand the details and settings panel.
-*   Set **AI Provider** to your chosen provider (**Gemini**, **Claude**, **DeepSeek**, or **Ollama**).
+*   Set **AI Provider** to your chosen provider (**Gemini**, **Claude**, **DeepSeek**, **Ollama**, or **OpenCodex (Local Proxy)**).
 *   Paste your copied key into the **API Key** field (the key is hidden as a password field for security).
+    *   For **OpenCodex**, check the **OpenCodex Host** (default `http://localhost:10100`) instead. Its **Key** field is optional and only needed when opencodex is not on localhost.
 *   Click **Fetch Models** (the file folder refresh icon). BlenderMentor will connect to the API, retrieve the active list of models, and populate the dropdown dynamically.
-*   Select your preferred model (e.g., `gemini-2.5-flash` or `deepseek-chat`).
+*   Select your preferred model (e.g., `gemini-2.5-flash`, `deepseek-chat`, or an OpenCodex model such as `anthropic/...` or `openai/...`).
 *   Click **Test Connection** (the checkmark icon) to confirm the key is active and working (`✓ Connection successful!`).
 
 ---

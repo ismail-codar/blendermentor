@@ -45,14 +45,18 @@ BlenderMentor runs locally and requires no account or registration on our end �
 * **Anthropic Claude**: Get a key from the [Anthropic Console](https://console.anthropic.com).
 * **DeepSeek**: Get a key from the [DeepSeek Platform](https://platform.deepseek.com).
 * **Ollama**: Run completely local, private offline models with [Ollama](https://ollama.com) (no API key required).
+* **OpenCodex (use your Claude or ChatGPT/Codex subscription)**: Run the local [opencodex](https://opencodex.me/) proxy and BlenderMentor uses the subscription you already pay for. No API key is needed on localhost. Setup: install opencodex, run `ocx init` and sign in to your subscription, then run `ocx start` (it listens on `http://localhost:10100`).
+
+> ⚠️ **OpenCodex and your provider's terms**: Some providers may restrict accounts that route subscription traffic through third-party proxies. Review your provider's Terms of Service before connecting. Plain `http` is only safe for `localhost`; if opencodex runs on another machine, use an `https` address.
 
 ### Step 5: Configure Add-on Preferences
 ![Plugin Setup](images/setup.png)
 * In Blender Preferences, expand the **BlenderMentor** details panel.
-* Set **AI Provider** to **Gemini**, **Claude**, **DeepSeek**, or **Ollama**.
+* Set **AI Provider** to **Gemini**, **Claude**, **DeepSeek**, **Ollama**, or **OpenCodex (Local Proxy)**.
 * Paste your API key into the **API Key** field (hidden as a password field for security).
+  * For **OpenCodex**, check the **OpenCodex Host** (default `http://localhost:10100`) instead. Its **Key** field is optional and only needed when opencodex is not on localhost.
 * Click **Fetch Models** (the file folder refresh icon) to retrieve the live list of models dynamically from your provider.
-* Select your preferred model (e.g. `gemini-2.5-flash` or `deepseek-chat`).
+* Select your preferred model (e.g. `gemini-2.5-flash`, `deepseek-chat`, or an OpenCodex model such as `anthropic/...` or `openai/...`).
 * Click **Test Connection** (the checkmark icon) to verify (`✓ Connection successful!`).
 
 > 💡 **Tip for Gemini Free Tier Users**: When using a free API key from Google AI Studio, uncheck **"Enable Web Search"** in preferences to prevent Google's search grounding quota restrictions (see [Troubleshooting](#-part-4-troubleshooting--faq)).
